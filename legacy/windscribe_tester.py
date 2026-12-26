@@ -135,9 +135,9 @@ PROTOCOLS = ["wireguard", "ikev2", "udp", "tcp", "stealth", "wstunnel"]
 class WindscribeTesterApp:
     def __init__(self, root):
         self.root = root
-        self.root.title("Windscribe Server & Protocol Tester")
-        self.root.geometry("950x680")
-        self.root.minsize(850, 600)
+        self.root.title("Windscribe Tester")
+        self.root.geometry("980x700")
+        self.root.minsize(880, 620)
 
         # State variables
         self.cli_path = self.detect_cli_path()
@@ -193,6 +193,30 @@ class WindscribeTesterApp:
         ttk.Label(settings_frame, text="Ping Target:").grid(row=0, column=4, sticky="e", padx=10, pady=2)
         self.ping_target_var = tk.StringVar(value="1.1.1.1")
         ttk.Entry(settings_frame, textvariable=self.ping_target_var, width=12).grid(row=0, column=5, sticky="w", padx=5, pady=2)
+
+        self.stable_check_var = tk.BooleanVar(value=True)
+        ttk.Checkbutton(
+            settings_frame,
+            text="Stable check",
+            variable=self.stable_check_var,
+        ).grid(row=1, column=0, sticky="w", padx=5, pady=(2, 6))
+
+        ttk.Label(settings_frame, text="Recheck after (sec):").grid(row=1, column=1, sticky="w", padx=5, pady=(2, 6))
+        self.stable_check_seconds = tk.IntVar(value=8)
+        ttk.Spinbox(
+            settings_frame,
+            from_=3,
+            to=60,
+            textvariable=self.stable_check_seconds,
+            width=5,
+        ).grid(row=1, column=2, sticky="w", pady=(2, 6))
+
+        self.stay_connected_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(
+            settings_frame,
+            text="Stay connected to fastest",
+            variable=self.stay_connected_var,
+        ).grid(row=1, column=3, columnspan=3, sticky="w", padx=10, pady=(2, 6))
 
         # --- Protocols Bar ---
         proto_frame = ttk.LabelFrame(self.root, text="Preselect Protocols to Test", padding=(10, 5))
@@ -400,6 +424,9 @@ class WindscribeTesterApp:
     def run_test_worker(self, cli, servers, protocols):
         timeout_sec = self.timeout_var.get()
         ping_target = self.ping_target_var.get().strip() or "1.1.1.1"
+        stable_check = self.stable_check_var.get()
+        stable_wait = max(3, min(60, int(self.stable_check_seconds.get() or 8)))
+        stay_connected = self.stay_connected_var.get()
         step = 0
 
         for server in servers:
@@ -421,7 +448,19 @@ class WindscribeTesterApp:
                 if self.cancel_requested:
                     break
 
-                # 3. If connected, measure ping
+                # 3. If connected, optionally wait and confirm the tunnel is still up
+                if connected and stable_check:
+                    self.update_status(
+                        f"Connected to {server} ({proto.upper()}). Stable check ({stable_wait}s)..."
+                    )
+                    if not self.interruptible_sleep(stable_wait):
+                        break
+                    if not self.cli_is_connected(cli):
+                        self.record_result(server, proto.upper(), "UNSTABLE", None)
+                        self.root.after(0, lambda s=step: self.progress.configure(value=s))
+                        continue
+
+                # 4. If still connected, measure ping
                 if connected:
                     self.update_status(f"Connected to {server} ({proto.upper()}). Measuring ping...")
                     avg_ping = self.measure_ping(ping_target, timeout=min(8, timeout_sec))
@@ -434,9 +473,36 @@ class WindscribeTesterApp:
 
                 self.root.after(0, lambda s=step: self.progress.configure(value=s))
 
-        # Clean up VPN connection when done or cancelled
-        self.run_cmd([cli, "disconnect"], timeout=5)
+        successful = [r for r in self.test_results if r["ping"] is not None]
+        if stay_connected and successful and not self.cancel_requested:
+            best = min(successful, key=lambda r: r["ping"])
+            self.update_status(
+                f"Reconnecting to fastest: {best['server']} ({best['protocol']})..."
+            )
+            self.run_cmd(
+                [cli, "connect", self.connect_name(best["server"]), best["protocol"].lower()],
+                timeout=30,
+            )
+        else:
+            self.run_cmd([cli, "disconnect"], timeout=5)
         self.root.after(0, self.finish_testing)
+
+    def interruptible_sleep(self, seconds):
+        deadline = time.time() + seconds
+        while time.time() < deadline:
+            if self.cancel_requested:
+                return False
+            time.sleep(0.25)
+        return not self.cancel_requested
+
+    def status_is_connected(self, status_out):
+        value = (status_out or "").lower()
+        if "disconnected" in value:
+            return False
+        return "connected to" in value or value.strip().startswith("connected")
+
+    def cli_is_connected(self, cli):
+        return self.status_is_connected(self.run_cmd([cli, "status"], timeout=3))
 
     def attempt_connection(self, cli, server, proto, timeout_sec):
         """Starts windscribe connect and polls status until Connected or timeout."""
@@ -458,7 +524,7 @@ class WindscribeTesterApp:
 
                 # Check if CLI command finished and verify tunnel status
                 status_out = self.run_cmd([cli, "status"], timeout=3)
-                if "Connected" in status_out and "Disconnected" not in status_out:
+                if self.status_is_connected(status_out):
                     return True
 
                 time.sleep(1)

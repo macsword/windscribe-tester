@@ -91,6 +91,7 @@ enum TestOutcome: String, Codable {
     case success
     case pingFailed
     case timeout
+    case dropped
     case cancelled
 
     var label: String {
@@ -98,6 +99,7 @@ enum TestOutcome: String, Codable {
         case .success: "Connected"
         case .pingFailed: "Ping failed"
         case .timeout: "Timeout"
+        case .dropped: "Unstable"
         case .cancelled: "Cancelled"
         }
     }

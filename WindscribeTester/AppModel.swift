@@ -21,6 +21,8 @@ final class AppModel {
     var uiScale: Double = 1.0
     var pingTarget = "1.1.1.1"
     var stayConnectedToBest = false
+    var stableCheckEnabled = true
+    var stableCheckSeconds = 8
     var vpnStatus = VPNStatus()
     var isTesting = false
     var isCancelling = false
@@ -321,6 +323,8 @@ final class AppModel {
         defaults.set(uiScale, forKey: "uiScale")
         defaults.set(pingTarget, forKey: "pingTarget")
         defaults.set(stayConnectedToBest, forKey: "stayConnectedToBest")
+        defaults.set(stableCheckEnabled, forKey: "stableCheckEnabled")
+        defaults.set(stableCheckSeconds, forKey: "stableCheckSeconds")
         defaults.set(enabledProtocols.map(\.rawValue), forKey: "enabledProtocols")
         defaults.set(Array(queuedNicks), forKey: "queuedNicks")
         defaults.set(filter10G, forKey: "filter10G")
@@ -338,6 +342,11 @@ final class AppModel {
         uiScale = [1.0, 1.5, 2.0].contains(storedScale) ? storedScale : 1.0
         pingTarget = defaults.string(forKey: "pingTarget") ?? "1.1.1.1"
         stayConnectedToBest = defaults.bool(forKey: "stayConnectedToBest")
+        if defaults.object(forKey: "stableCheckEnabled") != nil {
+            stableCheckEnabled = defaults.bool(forKey: "stableCheckEnabled")
+        }
+        let storedStable = defaults.integer(forKey: "stableCheckSeconds")
+        stableCheckSeconds = storedStable == 0 ? 8 : min(60, max(3, storedStable))
         filter10G = defaults.bool(forKey: "filter10G")
         filterP2P = defaults.bool(forKey: "filterP2P")
         filterPro = defaults.bool(forKey: "filterPro")
@@ -367,6 +376,8 @@ final class AppModel {
         let protocols = selectedProtocols
         let timeout = TimeInterval(timeoutSeconds)
         let target = pingTarget.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "1.1.1.1" : pingTarget
+        let checkStable = stableCheckEnabled
+        let stableWait = TimeInterval(stableCheckSeconds)
         var step = 0
 
         for server in queue {
@@ -394,6 +405,21 @@ final class AppModel {
                 }
 
                 if connected {
+                    if checkStable {
+                        progress.currentServer = "\(server.title) · stable check"
+                        let stillUp = await confirmStable(
+                            cliPath: cliPath,
+                            wait: stableWait
+                        )
+                        if cancelled {
+                            record(server: server, proto: proto, outcome: .cancelled, ping: nil)
+                            break
+                        }
+                        if !stillUp {
+                            record(server: server, proto: proto, outcome: .dropped, ping: nil)
+                            continue
+                        }
+                    }
                     let ping = await PingService.measure(target: target, timeout: min(8, timeout))
                     if let ping {
                         record(server: server, proto: proto, outcome: .success, ping: ping)
@@ -416,6 +442,17 @@ final class AppModel {
         isTesting = false
         isCancelling = false
         testTask = nil
+    }
+
+    private func confirmStable(cliPath: String, wait: TimeInterval) async -> Bool {
+        let deadline = Date().addingTimeInterval(wait)
+        while Date() < deadline {
+            if cancelled { return false }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        if cancelled { return false }
+        let status = await WindscribeCLI.status(cliPath: cliPath)
+        return status.isConnected
     }
 
     private func record(server: ServerTarget, proto: VPNProtocolKind, outcome: TestOutcome, ping: Double?) {

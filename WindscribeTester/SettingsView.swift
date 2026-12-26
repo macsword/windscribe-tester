@@ -77,6 +77,18 @@ struct SettingsView: View {
                     }
                 }
 
+                Toggle("Stable check", isOn: $model.stableCheckEnabled)
+                    .onChange(of: model.stableCheckEnabled) { _, _ in model.persist() }
+                if model.stableCheckEnabled {
+                    Stepper(value: $model.stableCheckSeconds, in: 3...60, step: 1) {
+                        LabeledContent("Recheck after", value: "\(model.stableCheckSeconds) seconds")
+                    }
+                    .onChange(of: model.stableCheckSeconds) { _, _ in model.persist() }
+                }
+                Text("After a connect succeeds, wait and confirm the tunnel is still up before pinging. Drops during that wait are marked Unstable.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
                 Toggle("Stay connected to the fastest result", isOn: $model.stayConnectedToBest)
                     .onChange(of: model.stayConnectedToBest) { _, _ in model.persist() }
                 Text("After a full run, reconnect to the lowest-ping server instead of disconnecting.")
@@ -91,7 +103,7 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .frame(width: 560, height: 600)
+        .frame(width: 560, height: 680)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("Done") { dismiss() }

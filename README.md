@@ -11,7 +11,7 @@ Requires **macOS 14+**, and [Windscribe](https://windscribe.com/) installed and 
 Download the latest build from the [releases page](https://github.com/macsword/windscribe-tester/releases/latest).
 
 - **macOS 14+:** open `WindscribeTester-macOS.dmg` and drag **Windscribe Tester** into Applications. The app is not notarized, so the first launch needs a right-click and Open.
-- **Windows:** use the [v1.0.0 Python build](https://github.com/macsword/windscribe-tester/releases/tag/v1.0.0), or run `legacy/windscribe_tester.py`. Version 2 is macOS-only.
+- **Windows:** run `WindscribeTester-Windows.exe` from the [latest release](https://github.com/macsword/windscribe-tester/releases/latest), or double-click `legacy/run-windows.bat`. The native Swift app is macOS-only; Windows uses the Python tester with the same test options, including Stable Check.
 
 Windscribe must already be installed and logged in. These builds do not include your account.
 
@@ -22,6 +22,7 @@ Windscribe must already be installed and logged in. These builds do not include 
 - Queue whole regions, visible matches, or a custom nickname
 - Protocol chips: WireGuard, IKEv2, UDP, TCP, Stealth, WS Tunnel
 - Sequential connect + ping tests with live progress and ETA
+- Optional **Stable Check**: after a connect succeeds, wait and confirm the tunnel is still up before pinging
 - Results table sorted by ping, double-click or **Connect to Best**
 - Optional stay-connected-to-winner when a run finishes
 - Export CSV, persist queue and settings locally
@@ -47,7 +48,7 @@ If that file is missing, the app falls back to `windscribe-cli locations`.
 
 ## What a test does
 
-Pick servers, choose protocols, then start the test. Each attempt disconnects, connects by nickname, waits until Connected or timeout, and pings the target (default `1.1.1.1`).
+Pick servers, choose protocols, then start the test. Each attempt disconnects, connects by nickname, and waits until Connected or timeout. If Stable Check is on, the app waits a few seconds and confirms the tunnel is still connected, then pings the target (default `1.1.1.1`). Drops during that wait are marked Unstable.
 
 Settings stay on your computer.
 

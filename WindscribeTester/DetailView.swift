@@ -420,7 +420,7 @@ private struct StatusPill: View {
     private var color: Color {
         switch outcome {
         case .success: Palette.success
-        case .pingFailed: Palette.warning
+        case .pingFailed, .dropped: Palette.warning
         case .timeout, .cancelled: Palette.fail
         }
     }
